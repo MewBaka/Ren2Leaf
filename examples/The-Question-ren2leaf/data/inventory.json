@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "scanner": {
     "name": "ren2leaf-diagnose",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
-  "generatedAt": "2026-10-28T02:03:47.367Z",
+  "generatedAt": "2026-10-28T09:27:16.264Z",
   "game": {
     "name": "The Question",
     "nameAt": {
@@ -3476,9 +3476,9 @@
         },
         {
           "api": "renpy.notify",
-          "target": "/blueprint",
-          "category": "mapped",
-          "note": "蓝图执行 Post Notification（blueprint.game.postNotification），文本连接 message 引脚"
+          "target": "界面蓝图",
+          "category": "needsAgent",
+          "note": "界面里（按钮、页面、全局蓝图）用 Post Notification（blueprint.game.postNotification），文本连 message 引脚；剧情行的蓝图用不了这个节点，剧情里的 notify 没有直接对应，写 /note 并列进 skill 的 Needs the author"
         },
         {
           "api": "renpy.movie_cutscene",
@@ -3658,6 +3658,8 @@
         "calls": 0,
         "menus": 2,
         "choices": 4,
+        "unreachableMenus": 0,
+        "unreachableChoices": 0,
         "returns": 2,
         "endings": 2,
         "subroutines": 0,
@@ -3783,7 +3785,15 @@
           ],
           "playOrder": 0,
           "newGamePlus": false,
-          "enteredFrom": []
+          "enteredFrom": [],
+          "entryPoints": [
+            {
+              "label": "start",
+              "line": 10,
+              "by": "engine",
+              "from": []
+            }
+          ]
         }
       ],
       "labels": [
@@ -4056,6 +4066,7 @@
           "label": "start",
           "screen": null,
           "caption": "As soon as she catches my eye, I decide...",
+          "reachable": true,
           "choices": [
             {
               "text": "To ask her right away.",
@@ -4081,6 +4092,7 @@
           "label": "rightaway",
           "screen": null,
           "caption": null,
+          "reachable": true,
           "choices": [
             {
               "text": "It's a videogame.",
@@ -4229,6 +4241,8 @@
         "achievements": 0,
         "achievementUnlocks": 0,
         "achievementUnlockPoints": 0,
+        "voiceStatements": 0,
+        "voicesOffLine": 0,
         "audioStatements": 1,
         "audioFiles": 1
       },
@@ -4293,6 +4307,11 @@
         "declared": [],
         "unlockPoints": [],
         "granted": []
+      },
+      "voices": {
+        "total": 0,
+        "offLine": [],
+        "all": []
       },
       "pauses": {
         "total": 5,
