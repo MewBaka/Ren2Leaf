@@ -13,7 +13,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { HttpError, readJson } from "./http.js";
-import { readDecisions, decisionStats, readChapters, chapterStats, chapterIssues, readDocument } from "./decisions.js";
+import { readDecisions, decisionStats, readChapters, chapterStats, chapterIssues, entryText, readDocument } from "./decisions.js";
 import { outline } from "../web/shared/outline.js";
 import { KIND_TEXT, labelGraph } from "../web/shared/logic.js";
 import { resolveGameDirs } from "./diagnose/index.js";
@@ -442,9 +442,9 @@ function pythonSection(python, skip) {
 
     if (python.galleries?.length) {
         out.push(h("画廊目录"), "");
-        out.push(`原作用 Ren'Py 的 Gallery 插件做了 ${python.galleries.length} 组、${python.summary.galleryImages ?? 0} 张。每组一个按钮，按钮下面是这组的差分。`, "");
+        out.push(`原作用 Ren'Py 的 Gallery 插件做了 ${python.galleries.length} 组、${python.summary.galleryImages ?? 0} 张。每组一个按钮，按钮下面是这组的差分。\`unlock_image\` 同时登记图像和解锁条件（看过这张图才解锁），所以这种写法的图会同时出现在「图像」和「解锁判定用的图」两列。`, "");
         const { rows, note } = capped(python.galleries.map((g) => [
-            g.button || "—", g.images.length, g.images.slice(0, 8).join("、") + (g.images.length > 8 ? "…" : ""),
+            g.button || "—", g.images.length, (g.images.slice(0, 8).join("、") + (g.images.length > 8 ? "…" : "")) || "—",
             g.unlocks.join("、") || "—", g.conditions.join("、") || "—", `${g.file}:${g.line}`,
         ]), MAX_ROWS, "data/inventory.json");
         out.push(mdTable(["按钮", "张数", "图像", "解锁判定用的图", "解锁条件", "位置"], rows), note, "");
@@ -651,13 +651,14 @@ function chaptersSection(flow, plan, skip) {
 
     if (excluded.size) {
         out.push(h("迁移者排除的文件"), "");
-        out.push("迁移者看过这些文件，说它们不是剧本（界面、transform、调试残留之类），没有把它们当成故事。「被跳进来」是别的文件里可达的 jump/call 指向它——那一列不为空的，先确认再排除。", "");
-        out.push(mdTable(["文件", "台词", "label", "结局", "被跳进来"],
+        out.push("迁移者看过这些文件，说它们不是剧本（界面、transform、调试残留之类），没有把它们当成故事。「游戏从这里开始」是引擎自己进入的 label（`start`、`splashscreen` 之类）或界面上 `Start()` 指定的 label；「被跳进来」是别的文件里可达的 jump/call 指向它。这两列不为空的，先确认再排除。", "");
+        out.push(mdTable(["文件", "台词", "label", "结局", "游戏从这里开始", "被跳进来"],
             [...excluded].map((f) => {
                 const row = flow.files.find((x) => x.file === f);
                 const entered = (row?.enteredFrom ?? []).filter((e) => e.reachable);
                 return [
                     f, row?.says ?? 0, row?.labels.length ?? 0, row?.endings ?? 0,
+                    row?.entryPoints?.length ? entryText(row.entryPoints) : "—",
                     entered.length ? entered.slice(0, 3).map((e) => `${e.label} ← ${e.from.map((x) => `${x.file}:${x.line}`).join("、")}`).join("；") : "—",
                 ];
             })), "");
@@ -672,7 +673,8 @@ function chaptersSection(flow, plan, skip) {
     out.push(mdTable(["文件", "游玩顺序", "周目", "台词", "label", "菜单", "label 名"], rows), note, "");
 
     out.push(h("流程事实"), "");
-    out.push(`${s.labels} 个 label，可达 ${s.reachable} 个，走不到 ${s.unreachable} 个；菜单 ${s.menus} 个（${s.choices} 个选项），结局 ${s.endings} 个。`, "");
+    const deadMenus = s.unreachableMenus ? `，另有 ${s.unreachableMenus} 个走不到（${s.unreachableChoices} 个选项）` : "";
+    out.push(`${s.labels} 个 label，可达 ${s.reachable} 个，走不到 ${s.unreachable} 个；走得到的菜单 ${s.menus} 个（${s.choices} 个选项）${deadMenus}，结局 ${s.endings} 个。`, "");
     for (const w of flow.warnings) out.push(`- ${w.message}`);
     out.push("");
 
@@ -692,12 +694,12 @@ function chaptersSection(flow, plan, skip) {
 
     if (flow.menus.length) {
         out.push("#### 菜单与选项", "");
-        out.push("「选项里写了什么」是选中之后、走出这个选项之前的赋值：路线常常就是这样分开的，所以没有跳转的选项不等于什么都没做。", "");
+        out.push("「选项里写了什么」是选中之后、走出这个选项之前的赋值：路线常常就是这样分开的，所以没有跳转的选项不等于什么都没做。标了「走不到」的菜单所在的 label 从入口走不到，或者菜单根本不在任何 label 里（写在文件顶层的测试之类），游戏里不会出现。", "");
         const rows2 = [];
         for (const m of flow.menus.slice(0, MAX_ROWS)) {
             for (const c of m.choices) {
                 rows2.push([
-                    `${m.file}:${m.line}`, m.label || "—", c.text, c.condition || "—",
+                    `${m.file}:${m.line}`, menuOwner(m), c.text, c.condition || "—",
                     (c.sets ?? []).map((x) => x.snippet).join("；") || "—",
                     c.target || "顺序往下",
                 ]);
@@ -898,7 +900,40 @@ function factsSection(facts, hooks, skip) {
         out.push(`用到 ${f.audioFiles} 个音频文件。`, "");
         out.push(mdTable(["语句", "处数"], facts.audio.map((a) => [a.name, a.count])), "");
     }
+
+    const offLine = facts.voices?.offLine ?? [];
+    if (offLine.length) {
+        const PLAYS_AT = {
+            pause: (p) => `第 ${p.line} 行的 \`pause${p.seconds === null ? "" : ` ${p.seconds}`}\` 里播`,
+            menu: (p) => `第 ${p.line} 行的菜单出现时播`,
+            replaced: (p) => `第 ${p.line} 行又写了一条 \`voice\`，这条没播就被换掉`,
+            none: () => "后面没有台词、停顿或菜单，到 label 结尾也没播",
+        };
+        out.push(h("不在台词上的配音"), "");
+        out.push(`原作写了 ${facts.voices.total} 条 \`voice\`，其中 ${offLine.length} 条不跟在台词后面。\`voice\` 在下一次交互时播放，停顿和菜单也算交互，所以有的配音是在停顿或菜单上播的，没有哪句台词带着它。按台词链接配音会漏掉这些，要单独放到表里写的位置；没播的那几条也请告诉迁移者。全部 \`voice\` 及其播放位置见 data/inventory.json 的 \`facts.voices.all\`。`, "");
+        out.push(mdTable(["voice 位置", "label", "配音文件", "在哪里播"],
+            offLine.slice(0, MAX_ROWS).map((v) => [`${v.file}:${v.line}`, v.label || "—", v.audio, PLAYS_AT[v.playsAt.kind]?.(v.playsAt) ?? v.playsAt.kind])), "");
+    }
     return `${out.join("\n")}\n`;
+}
+
+/** Whether a missing image definition can ever be on screen, in the last column of 8.2. */
+function shownText(r) {
+    if (r.kind === "audio") return "—";
+    switch (r.shown) {
+        case "exact": return `会，${r.shownAt} 原样写出了这一条`;
+        case "possible": return `可能，${r.shownAt} 的属性都在这条里，落不落到这条看当时舞台`;
+        case "layered": return "layeredimage 的分层文件，按属性组合，没有逐条判断";
+        case "none": return "不会，tag 出现过，但没有哪一行的属性能落到这条";
+        case "tagNever": return "不会，tag 没出现过";
+        default: return yesNo(r.tagShown);
+    }
+}
+
+/** The label a menu sits in, and whether play ever gets there. */
+function menuOwner(m) {
+    const owner = m.label || "不在任何 label 里";
+    return m.reachable === false ? `${owner}（走不到）` : owner;
 }
 
 /** How big a pile of files is, in the unit a person reads. */
@@ -962,10 +997,10 @@ function assetsSection(assets, skip) {
         }
         const { rows, note } = capped(assets.missing.map((r) => [
             r.path, r.kind === "audio" ? "音频语句" : "image 定义", r.statements.join("、"), r.sites.slice(0, 3).join("，"),
-            r.superseded ? "被同名定义覆盖" : yesNo(r.tagShown),
+            r.superseded ? "被同名定义覆盖" : shownText(r),
         ]), MAX_ROWS, "data/inventory.json");
-        out.push(mdTable(["路径", "引用来源", "引用它的语句", "位置", "tag 在剧情里出现过"], rows), note, "");
-        out.push("最后一列只说这个定义的 tag 在 `show`/`scene` 里出现过。一个 tag 通常有几十条只差属性的定义，哪一行落到哪一条取决于当时舞台上带着什么属性，本工具没有算。", "");
+        out.push(mdTable(["路径", "引用来源", "引用它的语句", "位置", "剧情里会不会显示这一条"], rows), note, "");
+        out.push("最后一列按这一条定义判断，不按 tag。Ren'Py 把一行要的属性和舞台上这个 tag 已有的属性合起来，找包含全部这些属性的定义，所以一行的属性都在这条定义的名字里，它就可能落到这一条。不带属性的 `show x at …` 只给已经在场上的图换位置，沿用原来的属性，不算。真正落到哪一条要看当时舞台上带着什么属性，本工具没有逐行推演。算进来的有 `show`/`scene`，和带属性的台词（`e happy \"…\"`，说话人的 `image=` 是这个 tag）。", "");
     }
 
     if (assets.caseMismatch.length) {

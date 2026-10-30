@@ -138,7 +138,7 @@ export function scanFile(col, file, source, { pythonFile = false } = {}) {
     // `hide` labels and names that start with "_" (renpy/translation Restructurer).
     col.tlLabel = null;
     // What the stage shows and which voice line is pending, carried line by line through the file.
-    const stage = { shown: [], background: null, voice: null, voiceSustain: false, lastSay: null, nvl: false };
+    const stage = { shown: [], background: null, voice: null, voiceEntry: null, voiceSustain: false, lastSay: null, nvl: false };
     const inTl = file.startsWith("tl/");
     let lastLine = 0;
 
@@ -199,6 +199,7 @@ export function scanFile(col, file, source, { pythonFile = false } = {}) {
                 stage.shown = [];
                 stage.background = null;
                 stage.voice = null;
+                stage.voiceEntry = null;
                 stage.lastSay = null;
             }
             if (opens) stack.push({ indent: ln.indent, type: "label", name, global: name.split(".")[0] });

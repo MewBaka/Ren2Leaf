@@ -279,6 +279,13 @@ export function cleanChapters(patch) {
     return { version: 2, updatedAt: new Date().toISOString(), split: cleanSplit(patch.split), chapters, excluded };
 }
 
+/** Where play starts in a file: `start`（引擎入口）, or a label a screen's `Start()` names. */
+export function entryText(points) {
+    return points.map((p) => p.by === "engine"
+        ? `${p.label}（引擎入口）`
+        : `${p.label}（${p.from.map((x) => `${x.file}:${x.line}`).join("、") || "界面动作"}）`).join("、");
+}
+
 /**
  * Contradictions between the chapter plan and what the scan found. These are not refusals: the
  * grouping is the migrator's call, and this only says what looks inconsistent so nothing silently
@@ -311,6 +318,12 @@ export function chapterIssues(doc, files = []) {
             issues.push({
                 kind: "excludedButEntered", chapter: null,
                 message: `${f} 已被排除，但存在从其他文件跳转至该文件的入口：${where}。导出前请确认该文件不属于剧本内容（如片尾、回忆、结局等）`,
+            });
+        }
+        if (row.entryPoints?.length) {
+            issues.push({
+                kind: "excludedWithEntry", chapter: null,
+                message: `${f} 已被排除，但游戏从这个文件开始：${entryText(row.entryPoints)}。排除它会丢掉整条路线的起点`,
             });
         }
         if (row.endings) {

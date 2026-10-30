@@ -384,6 +384,21 @@ export function buildFlow(col) {
         });
     }
     for (const row of files) row.enteredFrom ??= [];
+    // The labels play starts from have no jump into them: the engine enters `start` and
+    // `splashscreen` itself, and a screen's `Start("x")` comes from no label. A file holding one
+    // is where play begins, and excluding it drops the route's spine, so it is listed apart.
+    for (const row of files) row.entryPoints = [];
+    for (const name of entries) {
+        const node = nodes.get(name);
+        const row = node && byFileName.get(node.file);
+        if (!row) continue;
+        const actions = entryEdges.filter((e) => e.to === name);
+        row.entryPoints.push({
+            label: name, line: node.line,
+            by: ENGINE_LABELS.has(name) ? "engine" : "screen",
+            from: actions.slice(0, SAMPLE_CALLERS).map((e) => ({ file: e.file, line: e.line, kind: e.kind, screen: e.screen })),
+        });
+    }
 
     const notEndings = labels
         .filter((l) => l.reachable && l.terminal === "return" && !endingNames.has(l.name) && (MENU_LABELS.has(l.name) || calledInto.has(l.name)))
@@ -394,8 +409,10 @@ export function buildFlow(col) {
         .sort(byLocation);
 
     choiceWrites(col, col.menus, nodes);
+    // A menu outside any label (written at a file's top level, a test left behind) is never run.
     const menus = col.menus.map((m) => ({
         file: m.file, line: m.line, label: m.label, screen: m.screen, caption: m.caption,
+        reachable: !!(m.label && nodes.get(m.label)?.reachable),
         choices: m.choices.map((c) => ({ text: c.text, condition: c.condition, arguments: c.arguments, line: c.line, target: c.target, sets: c.sets ?? [] })),
     })).sort(byLocation);
 
@@ -466,8 +483,10 @@ export function buildFlow(col) {
             edges: col.edges.length,
             jumps: col.edges.filter((e) => e.kind === "jump").length,
             calls: col.edges.filter((e) => e.kind === "call").length,
-            menus: menus.length,
-            choices: menus.reduce((n, m) => n + m.choices.length, 0),
+            menus: menus.filter((m) => m.reachable).length,
+            choices: menus.filter((m) => m.reachable).reduce((n, m) => n + m.choices.length, 0),
+            unreachableMenus: menus.filter((m) => !m.reachable).length,
+            unreachableChoices: menus.filter((m) => !m.reachable).reduce((n, m) => n + m.choices.length, 0),
             returns: col.returns.length,
             endings: endings.length,
             subroutines: subroutines.length,

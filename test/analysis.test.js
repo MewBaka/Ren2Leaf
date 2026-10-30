@@ -128,10 +128,11 @@ function writeFixture() {
         '    gal.button("cg1")',
         '    gal.image("cg1_a")',
         '    gal.image("cg1_b")',
-        '    gal.unlock_image("cg1_a")',
+        '    gal.unlock("cg1_a")',
         '    gal.condition("persistent.seen_cg1")',
         '    gal.button("cg2")',
         '    gal.image("cg2_a")',
+        '    gal.unlock_image("cg2_b")',
         'define config.adjust_attributes = {"eileen": eileen_adjuster}',
         "",
         "label grant_ach(who):",
@@ -289,9 +290,11 @@ describe("fixture game", () => {
     test("the gallery's own table of contents, not a pile of unknown calls", () => {
         assert.deepEqual(py.galleries.map((g) => [g.button, g.images]), [
             ["cg1", ["cg1_a", "cg1_b"]],
-            ["cg2", ["cg2_a"]],
+            // `unlock_image` is `image` and `unlock` in one call, so it adds a picture too.
+            ["cg2", ["cg2_a", "cg2_b"]],
         ]);
         assert.deepEqual(py.galleries[0].unlocks, ["cg1_a"]);
+        assert.deepEqual(py.galleries[1].unlocks, ["cg2_b"]);
         assert.deepEqual(py.galleries[0].conditions, ["persistent.seen_cg1"]);
         // And they are no longer "a call to an unknown function".
         assert.ok(!py.entries.some((e) => e.callee?.startsWith("gal.") && e.category === "needsAgent"));
@@ -379,6 +382,133 @@ describe("fixture game", () => {
 
 // A second small game, for the asset check only: a handful of real files on disk and a script that
 // points at them, at a few that are not there, and at one whose extension lies.
+// What a real port reported the pack got wrong: an entry file that could be excluded quietly,
+// voice clips no line carries, a test menu nobody reaches, interface bookkeeping offered as story,
+// and a missing file judged by its tag instead of its own definition.
+function writeReportFixture() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ren2leaf-report-"));
+    const game = path.join(dir, "game");
+    fs.mkdirSync(game, { recursive: true });
+    const write = (rel, lines) => fs.writeFileSync(path.join(game, rel), lines.join("\n"));
+    write("script.rpy", [
+        'define a = Character("A", image="k1")',
+        "label start:",
+        "    call chapter_one",
+        "    return",
+        "",
+    ]);
+    write("chapter.rpy", [
+        "label chapter_one:",
+        '    voice "voice/a/1.ogg"',
+        "    window hide",
+        "    pause 2.0",
+        '    voice "voice/a/2.ogg"',
+        '    voice "voice/a/3.ogg"',
+        '    a "第三条配音在这句上。"',
+        "    show k1 smile",
+        '    a sad "说话时换属性。"',
+        "    menu:",
+        '        "一":',
+        "            pass",
+        "    show k1 at center",
+        "    return",
+        "",
+    ]);
+    write("test.rpy", [
+        "menu:",
+        '    "测试一":',
+        "        pass",
+        '    "测试二":',
+        "        pass",
+        "",
+    ]);
+    write("images.rpy", [
+        'image k1 1 = "images/k1_1.png"',
+        'image k1 smile = "images/k1_smile.png"',
+        'image k1 smile coat = "images/k1_smile_coat.png"',
+        'image k1 sad = "images/k1_sad.png"',
+        'image never = "images/never.png"',
+        "",
+    ]);
+    write("gallery.rpy", [
+        "init python:",
+        "    g = Gallery()",
+        "    pic_list = []",
+        '    pic_list.append("b1")',
+        '    g.button("b1")',
+        '    g.unlock_image("b1_1")',
+        '    g.unlock_image("b1_2")',
+        "",
+        "screen gallery_screen():",
+        "    for n in pic_list:",
+        "        textbutton n action NullAction()",
+        "",
+    ]);
+    return dir;
+}
+
+describe("what a real port reported", () => {
+    let dir;
+    let inv;
+    before(async () => {
+        dir = writeReportFixture();
+        inv = await diagnose(dir);
+    });
+    after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    test("the file play starts in says so, and excluding it is reported", () => {
+        const { files } = inv.extensions.flow;
+        const script = files.find((f) => f.file === "script.rpy");
+        assert.deepEqual(script.entryPoints.map((p) => [p.label, p.by]), [["start", "engine"]]);
+        assert.deepEqual(script.enteredFrom, []);
+        const issues = chapterIssues({ chapters: [], excluded: ["script.rpy"] }, files);
+        assert.ok(issues.some((i) => i.kind === "excludedWithEntry"));
+    });
+
+    test("a voice a pause takes, or the next voice replaces, is not lost", () => {
+        const { voices, summary } = inv.extensions.facts;
+        assert.equal(voices.total, 3);
+        assert.deepEqual(voices.offLine.map((v) => [v.audio, v.playsAt.kind, v.playsAt.line]),
+            [["voice/a/1.ogg", "pause", 4], ["voice/a/2.ogg", "replaced", 6]]);
+        assert.equal(voices.all.find((v) => v.audio === "voice/a/3.ogg").playsAt.kind, "say");
+        assert.equal(summary.voicesOffLine, 2);
+    });
+
+    test("a menu outside every label is counted apart", () => {
+        const { menus, summary } = inv.extensions.flow;
+        assert.deepEqual(menus.map((m) => [m.file, m.reachable]), [["chapter.rpy", true], ["test.rpy", false]]);
+        assert.equal(summary.menus, 1);
+        assert.equal(summary.choices, 1);
+        assert.equal(summary.unreachableMenus, 1);
+        assert.equal(summary.unreachableChoices, 2);
+    });
+
+    test("unlock_image adds the picture, and the list only the gallery reads is not story", () => {
+        const py = inv.extensions.python;
+        assert.deepEqual(py.galleries.map((g) => [g.button, g.images, g.unlocks]), [["b1", ["b1_1", "b1_2"], ["b1_1", "b1_2"]]]);
+        assert.equal(py.summary.galleryImages, 2);
+        assert.deepEqual(py.interfaceVariables.map((v) => v.name), ["pic_list"]);
+        const append = py.entries.find((e) => e.callee === "pic_list.append");
+        assert.equal(append.category, "drop");
+    });
+
+    test("a missing file is judged by its own definition, not by its tag", () => {
+        const images = inv.extensions.assets.missing.filter((r) => r.kind === "image");
+        assert.deepEqual(Object.fromEntries(images.map((r) => [r.path, r.shown])), {
+            "images/never.png": "tagNever",
+            "images/k1_1.png": "none",
+            "images/k1_smile.png": "exact",
+            "images/k1_smile_coat.png": "possible",
+            "images/k1_sad.png": "exact",
+        });
+        const at = (p) => images.find((r) => r.path === p).shownAt;
+        assert.equal(at("images/k1_smile_coat.png"), "chapter.rpy:8");
+        // `show k1 at center` keeps the attributes on stage, so it reaches no definition by itself.
+        // `a sad "…"` changes the speaker's image, whose tag `image=` names.
+        assert.equal(at("images/k1_sad.png"), "chapter.rpy:9");
+    });
+});
+
 function writeAssetFixture() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ren2leaf-assets-"));
     const game = path.join(dir, "game");

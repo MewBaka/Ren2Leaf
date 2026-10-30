@@ -106,7 +106,8 @@ wrong or no image. Record unresolvable statements with their line numbers.
 | `$ persistent.x = True` | `/set` on the persistent variable | |
 | `return` at a route's end | `/ending <name>` | |
 | a final label that rolls credits and `jump`s back to the title screen | `/ending <name>` at that jump | an ending without a `return`; anything after the jump is unreachable |
-| `$ renpy.notify("…")` | a `/blueprint` row whose blueprint runs Post Notification (`blueprint.game.postNotification`, the text on its `message` pin) | story-format, "A row that runs a blueprint" |
+| `renpy.notify("…")` in a screen action or interface code | Post Notification (`blueprint.game.postNotification`, the text on its `message` pin) in that widget's, page's or the global blueprint | |
+| `$ renpy.notify("…")` in a label | no direct row: a `/note` row with the text, listed in "Needs the author" | a story row's blueprint cannot use Post Notification: Studio keeps every Game node out of it (no host API there), so a `/blueprint` row with that node does not build |
 | `$ achievement.grant("X")` | a `/blueprint` row running the achievements plugin's unlock node (story-format, "A row that runs a blueprint"); a `/note` row only when there is no such plugin | list the note rows in "Needs the author" |
 | other `python` | decide per block; log each | |
 

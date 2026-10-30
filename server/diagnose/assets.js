@@ -133,6 +133,52 @@ async function sha256(file) {
 }
 
 /** Groups references by the path they point at, keeping a few sites of each. */
+/** How close a line comes to an image definition, best first. */
+const SHOWN_RANK = ["exact", "possible", "layered", "none", "tagNever"];
+
+/** The best of the live references to one missing file, as `{ shown, shownAt }`. */
+function pickShown(refs) {
+    const best = SHOWN_RANK.map((k) => refs.find((r) => r.shown === k)).find(Boolean);
+    return { shown: best?.shown ?? null, shownAt: best?.shownAt ?? null };
+}
+
+/**
+ * Whether play can land on one image definition. Ren'Py takes the attributes a line asks for,
+ * adds what the tag already shows, and picks a definition holding all of them, so a definition is
+ * within reach of every line whose own attributes it contains. A line with none (`show x at t`)
+ * is not counted: it moves the image already up and keeps its attributes. Which definition a
+ * line really picks depends on the stage at that moment, so this is "could", not "does"; "exact"
+ * is a line naming the definition's attributes as written.
+ * Lines counted: `show`/`scene`, `Character(image=)`, and a line of dialogue with attributes
+ * (`e happy "…"`) spoken by a character whose `image=` is the tag.
+ */
+function definitionReach(col) {
+    const imageOf = new Map(col.characters.filter((c) => typeof c.image === "string").map((c) => [c.variable, c.image.trim().split(/\s+/)[0]]));
+    const uses = new Map();
+    const add = (tag, attributes, site) => {
+        const key = tag.toLowerCase();
+        if (!uses.has(key)) uses.set(key, []);
+        uses.get(key).push({ attributes: attributes.map((a) => a.replace(/:$/, "")).filter((a) => a && !a.startsWith("-")), site });
+    };
+    // `Character(image=)` only names the tag a speaker's attributes go to; it shows nothing.
+    for (const u of col.imageUses) if (u.statement !== "Character(image=)") add(u.tag, u.attributes, `${u.file}:${u.line}`);
+    for (const say of col.says) {
+        const tag = say.attributes?.length && imageOf.get(say.speaker);
+        if (tag) add(tag, say.attributes, `${say.file}:${say.line}`);
+    }
+    return (d) => {
+        const lines = uses.get(d.tag.toLowerCase());
+        if (!lines) return { shown: "tagNever", shownAt: null };
+        // A layered image's files belong to its attributes, not to its name; not worked out here.
+        if (d.statement === "layeredimage") return { shown: "layered", shownAt: null };
+        const own = new Set(d.name.split(" ").slice(1));
+        const exact = lines.find((u) => u.attributes.length === own.size && u.attributes.every((a) => own.has(a)));
+        if (exact) return { shown: "exact", shownAt: exact.site };
+        const near = lines.find((u) => u.attributes.length && u.attributes.every((a) => own.has(a)));
+        return near ? { shown: "possible", shownAt: near.site } : { shown: "none", shownAt: null };
+    };
+}
+
 function group(refs, key) {
     const map = new Map();
     for (const r of refs) {
@@ -194,6 +240,7 @@ export async function buildAssets(col, files, gameDir) {
     // ---- what the script points at
     const refs = [];
     const usedTags = new Set(col.imageUses.map((u) => u.tag.toLowerCase()));
+    const reach = definitionReach(col);
     // The same image name defined twice: the last definition is the one the game runs with, so an
     // earlier one is dead code, and the file it points at not being there changes nothing.
     const lastOfName = new Map();
@@ -201,7 +248,7 @@ export async function buildAssets(col, files, gameDir) {
     col.imageDefs.forEach((d, i) => {
         for (const p of d.paths) {
             refs.push({
-                path: p, kind: "image", tag: d.tag, tagShown: usedTags.has(d.tag.toLowerCase()),
+                path: p, kind: "image", tag: d.tag, tagShown: usedTags.has(d.tag.toLowerCase()), ...reach(d),
                 superseded: lastOfName.get(d.name) !== i,
                 statement: `${d.statement} ${d.name}`, file: d.file, line: d.line,
             });
@@ -224,16 +271,16 @@ export async function buildAssets(col, files, gameDir) {
         else if (found.how === "case") caseMismatch.push({ ...r, onDisk: found.path });
         else if (found.how === "prefix") viaPrefix++;
     }
-    // `tagShown` says the tag of this definition appears in a `show`/`scene` somewhere. It does
-    // not say this definition is the one those lines resolve to: a tag usually has dozens of
-    // definitions that differ only by attributes, and which one a line picks depends on the
-    // attributes the stage carries at that moment.
+    // `tagShown` says the tag of this definition appears somewhere; `shown` says whether a line
+    // could land on this very definition (see `definitionReach`).
     const missingRows = group(missing, (r) => r.path).map((row) => {
         const mine = missing.filter((r) => r.path === row.name);
+        const live = mine.filter((r) => !r.superseded);
         return {
             path: row.name, references: row.count, statements: row.statements, sites: row.sites,
             kind: mine[0]?.kind ?? null, tag: mine[0]?.tag ?? null,
             tagShown: mine.some((r) => r.tagShown),
+            ...pickShown(live),
             superseded: mine.every((r) => r.superseded),
         };
     });

@@ -179,6 +179,7 @@ function recordSay(col, ctx, say) {
     }
     say.voice = stage.voice;
     say.voiceDir = stage.voice ? voiceDir(stage.voice) : null;
+    if (stage.voiceEntry && !stage.voiceEntry.playsAt) stage.voiceEntry.playsAt = { kind: "say", line: say.line };
     say.sprite = stage.shown.length ? stage.shown[stage.shown.length - 1].tag : null;
     say.shown = stage.shown.map((s) => s.tag);
     say.background = stage.background;
@@ -188,7 +189,21 @@ function recordSay(col, ctx, say) {
     col.says.push(say);
     if (say.kind !== "extend") stage.lastSay = say;
     // `voice` covers the next line only; `voice sustain` keeps it for the one after.
-    if (!stage.voiceSustain) stage.voice = null;
+    if (!stage.voiceSustain) {
+        stage.voice = null;
+        stage.voiceEntry = null;
+    }
+    stage.voiceSustain = false;
+}
+
+/**
+ * A pending `voice` taken by an interaction that is not a line: it plays there, and no line of
+ * dialogue carries it, so the port has to put the clip on that pause or menu itself.
+ */
+function spendVoice(stage, playsAt) {
+    if (stage.voiceEntry && !stage.voiceEntry.playsAt) stage.voiceEntry.playsAt = playsAt;
+    stage.voice = null;
+    stage.voiceEntry = null;
     stage.voiceSustain = false;
 }
 
@@ -339,8 +354,11 @@ export function storyStatement(col, ctx, ln, m) {
         }
         const file = firstLiteral(ln);
         if (file) {
+            // A second `voice` before any interaction replaces the first, which never plays.
+            if (stage.voiceEntry && !stage.voiceEntry.playsAt) stage.voiceEntry.playsAt = { kind: "replaced", line: ln.line };
             stage.voice = file;
-            col.voiceLines.push({ file: ctx.file, line: ln.line, label: ctx.label ?? null, audio: file, dir: voiceDir(file) });
+            stage.voiceEntry = { file: ctx.file, line: ln.line, label: ctx.label ?? null, audio: file, dir: voiceDir(file), playsAt: null };
+            col.voiceLines.push(stage.voiceEntry);
             noteAudioRefs(col, ctx, ln, "voice", "voice");
         } else {
             col.addReview("dynamicVoice", ctx, ln, "voice 的文件名非字面量，无法作为角色身份证据");
@@ -362,8 +380,7 @@ export function storyStatement(col, ctx, ln, m) {
         col.pauses.push({ file: ctx.file, line: ln.line, label: ctx.label ?? null, seconds: t ? Number(t[1]) : null });
         // `voice` plays at the next interaction, and a pause is one: the clip belongs to the pause,
         // not to the line after it.
-        stage.voice = null;
-        stage.voiceSustain = false;
+        spendVoice(stage, { kind: "pause", line: ln.line, seconds: t ? Number(t[1]) : null });
         return {};
     }
 
@@ -420,8 +437,7 @@ export function storyStatement(col, ctx, ln, m) {
         }
         col.menus.push(menu);
         // A menu is an interaction too, so it takes a pending voice with it.
-        stage.voice = null;
-        stage.voiceSustain = false;
+        spendVoice(stage, { kind: "menu", line: ln.line });
         return { frame: { type: "menu", menu } };
     }
     return null;

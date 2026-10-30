@@ -217,6 +217,16 @@ function transforms(atClauses) {
     return { used: rows.slice(0, TOP), total: atClauses.length, longLoops: longLoops.slice(0, TOP), longLoopCount: longLoops.length };
 }
 
+/**
+ * Every literal `voice` statement and where it plays. Most play on the line after them; the rest
+ * play on a pause or a menu, are replaced by the next `voice` before anything shows, or have nothing
+ * after them in the label. Those are the ones a port loses when it links voice to lines only.
+ */
+function voices(voiceLines) {
+    const all = voiceLines.map((v) => ({ file: v.file, line: v.line, label: v.label, audio: v.audio, dir: v.dir, playsAt: v.playsAt ?? { kind: "none" } }));
+    return { total: all.length, offLine: all.filter((v) => v.playsAt.kind !== "say"), all };
+}
+
 export function buildFacts(col) {
     const says = col.says;
     const markup = textMarkup(says);
@@ -241,6 +251,8 @@ export function buildFacts(col) {
             achievements: ach.declared.length,
             achievementUnlocks: ach.granted.reduce((n, a) => n + a.grants, 0),
             achievementUnlockPoints: ach.unlockPoints.length,
+            voiceStatements: col.voiceLines.length,
+            voicesOffLine: col.voiceLines.filter((v) => v.playsAt?.kind !== "say").length,
             audioStatements: col.audio.length,
             audioFiles: distinctAudio.size,
         },
@@ -253,6 +265,7 @@ export function buildFacts(col) {
         nvl: tally(col.nvlStatements, (n) => n.action || "nvl"),
         audio: audioByChannel,
         achievements: ach,
+        voices: voices(col.voiceLines),
         pauses: {
             total: col.pauses.length,
             withoutSeconds: col.pauses.filter((p) => p.seconds === null).length,

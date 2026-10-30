@@ -414,9 +414,11 @@ export async function mount(host, ctx) {
             // Excluding a file play walks into loses part of the story (the credits a good ending
             // jumps to, say), so the row says so instead of letting it ship quietly.
             const entered = (f.enteredFrom ?? []).filter((e) => e.reachable && e.from.some((x) => !isExcluded(x.file)));
-            const warnCell = out && (entered.length || f.endings)
+            const starts = f.entryPoints ?? [];
+            const warnCell = out && (starts.length || entered.length || f.endings)
                 ? h("span", { class: "an-value is-danger" },
-                    f.endings ? `有 ${f.endings} 个结局` : `由 ${entered[0].from[0].file}:${entered[0].from[0].line} 跳转进入`)
+                    starts.length ? `游戏从这里的 ${starts[0].label} 开始`
+                        : f.endings ? `有 ${f.endings} 个结局` : `由 ${entered[0].from[0].file}:${entered[0].from[0].line} 跳转进入`)
                 : null;
             expandable(tbody, {
                 key: f.file,
@@ -480,7 +482,7 @@ export async function mount(host, ctx) {
                     ? fact("场景", "—", null, "Agent 决定")
                     : fact("场景", tree.ready ? scenes : "—", tree.ready ? null : "warning", tree.ready ? (now.scenes ? "一个 label 一个场景" : "一章一个场景") : "拆分方式未选"),
                 fact("label", s.labels, null, `不可达 ${s.unreachable} 个`),
-                fact("菜单", s.menus, null, `${s.choices} 个选项`),
+                fact("菜单", s.menus, null, s.unreachableMenus ? `${s.choices} 个选项，另有 ${s.unreachableMenus} 个走不到` : `${s.choices} 个选项`),
             ]));
 
             out.push(section("拆分方式", undefined, splitPanel(data), {
@@ -518,7 +520,7 @@ export async function mount(host, ctx) {
                     for (const c of m.choices) {
                         mt.append(h("tr", {},
                             h("td", { class: "mono" }, `${m.file}:${m.line}`),
-                            h("td", {}, m.label || "—"),
+                            h("td", {}, m.label || "不在任何 label 里", m.reachable === false ? h("span", { class: "ch-dim" }, "（走不到）") : null),
                             h("td", {}, c.text),
                             h("td", {}, c.condition || "—"),
                             h("td", { class: "mono" }, c.target || "顺序执行")));
@@ -526,7 +528,7 @@ export async function mount(host, ctx) {
                 }
                 const t = table(["22%", "18%", null, "18%", "16%"], ["菜单", "所属 label", "选项", "条件", "跳转目标"], mt);
                 t.classList.add("is-wrap");
-                out.push(section("菜单与选项", s.choices, t));
+                out.push(section("菜单与选项", s.choices + (s.unreachableChoices ?? 0), t));
             }
 
             if (data.breaks.length) {

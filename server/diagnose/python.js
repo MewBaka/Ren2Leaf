@@ -16,7 +16,9 @@ export const ENTRY_LIMIT = 800;
 /** Ren'Py APIs the port skill gives a row for. First match wins, so order matters. */
 const API_MAP = [
     { re: /^renpy\.pause\s*\(/, api: "renpy.pause", target: "/wait", category: "mapped", note: "参数是秒数" },
-    { re: /^renpy\.notify\s*\(/, api: "renpy.notify", target: "/blueprint", category: "mapped", note: "蓝图执行 Post Notification（blueprint.game.postNotification），文本连接 message 引脚" },
+    // Post Notification is a Game node, and Studio keeps every Game node out of a story row's
+    // blueprint (it gets no host API there), so only interface blueprints can post one.
+    { re: /^renpy\.notify\s*\(/, api: "renpy.notify", target: "界面蓝图", category: "needsAgent", note: "界面里（按钮、页面、全局蓝图）用 Post Notification（blueprint.game.postNotification），文本连 message 引脚；剧情行的蓝图用不了这个节点，剧情里的 notify 没有直接对应，写 /note 并列进 skill 的 Needs the author" },
     { re: /^renpy\.movie_cutscene\s*\(/, api: "renpy.movie_cutscene", target: "/play", category: "mapped", note: "默认等待播放完毕后再继续" },
     { re: /^renpy\.movie_start_displayable\s*\(/, api: "renpy.movie_start_displayable", target: "/vfx", category: "mapped", note: "循环叠加的视频，可能带遮罩" },
     { re: /^renpy\.movie_stop\s*\(/, api: "renpy.movie_stop", target: "/hide", category: "mapped" },
@@ -326,9 +328,12 @@ export function buildPython(col) {
             }
             const group = open.get(object);
             if (!group) continue;
-            if (method === "image") group.images.push(arg ?? snippet(e.snippet ?? ""));
-            else if (method.startsWith("unlock")) group.unlocks.push(arg ?? snippet(e.snippet ?? ""));
-            else if (method === "condition") group.conditions.push(arg ?? snippet(e.snippet ?? ""));
+            const value = arg ?? snippet(e.snippet ?? "");
+            // `unlock_image(x)` is `image(x)` plus `unlock(x)`: it adds the picture to the button and
+            // locks it behind having seen it.
+            if (method === "image" || method === "unlock_image") group.images.push(value);
+            if (method.startsWith("unlock")) group.unlocks.push(value);
+            else if (method === "condition") group.conditions.push(value);
         }
     }
 
@@ -366,6 +371,16 @@ export function buildPython(col) {
         e.category = "drop";
         e.suggestion = null;
         e.reason = "界面运行时使用的名称，剧本中无读写操作";
+    }
+    // Its method calls outside the script are the same bookkeeping: `<list>.append("<cg>")` in
+    // `init python` fills a list only the gallery screen reads.
+    for (const e of entries) {
+        if (e.label || e.kind !== "unknownCall" || e.category !== "needsAgent") continue;
+        const root = String(e.callee ?? "").split(".")[0];
+        if (!e.callee?.includes(".") || !interfaceOnly.has(root)) continue;
+        e.category = "drop";
+        e.suggestion = null;
+        e.reason = `操作只给界面用的 ${root}，剧本中无读写操作`;
     }
 
     // `define x = Character(...)`, a position, a transition: a name, but not a story variable.
