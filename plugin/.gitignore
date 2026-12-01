@@ -1,0 +1,9 @@
+# scripts/test.mjs bundles each test here before running it.
+.test-out/
+.out/
+dist/
+node_modules/
+.yarn/*
+!.yarn/patches
+!.yarn/releases
+*.tsbuildinfo

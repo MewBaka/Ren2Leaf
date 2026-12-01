@@ -73,6 +73,8 @@ npm start
 
 导入之后，**不要再把补充包文件夹交给 Agent**。Agent 通过 Bridge 的工具查阅补充包，并把功能清单、需要你决定的问题、迁移日志和发现的 Studio 问题写进项目；你在面板中回答问题、查看进度，并可将已完成的清单项退回重做。
 
+Ren2Leaf Bridge 的源码在本仓库的 [`plugin/`](plugin/) 目录，发布与登记方式见其 [README](plugin/README.md)。
+
 ## 实例：The Question
 
 [`examples/The-Question-ren2leaf/`](examples/The-Question-ren2leaf/README.md) 是一份真实产出的补充包，取材自 Ren'Py SDK 自带的示例作品 The Question（`<SDK>/the_question`，1280×720，单剧本文件，两处选项分支、两个结局）。
@@ -180,6 +182,12 @@ Ren'Py 移植 Skill 随本工具发布，位于 `skills/narraleaf-port-renpy/`�
 
 ```bash
 npm test
+```
+
+Studio 插件 Ren2Leaf Bridge 在 [`plugin/`](plugin/) 下单独开发，自带依赖，不影响本工具「无需安装依赖」：
+
+```bash
+cd plugin && corepack enable && yarn install && yarn test && yarn build
 ```
 
 ## 许可

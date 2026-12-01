@@ -1,0 +1,28 @@
+name: Ren2Leaf Bridge
+
+on:
+  pull_request:
+    paths: ["plugin/**", ".github/workflows/bridge-*.yml"]
+  push:
+    branches: [main]
+    paths: ["plugin/**", ".github/workflows/bridge-*.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugin
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn typecheck
+      - run: yarn test
+      - run: yarn build && yarn package

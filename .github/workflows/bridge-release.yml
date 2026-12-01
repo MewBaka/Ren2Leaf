@@ -1,0 +1,44 @@
+name: Ren2Leaf Bridge release
+
+# Push a tag bridge-v<version> (matching plugin/manifest.json) to publish the
+# Studio plugin's zip as a release. Then register it in the NarraLeaf plugin
+# registry - see plugin/README.md.
+on:
+  push:
+    tags: ["bridge-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugin
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: yarn install --immutable
+      - run: yarn typecheck
+      - run: yarn test
+      - run: yarn build
+      - name: Package
+        id: package
+        run: |
+          version="${GITHUB_REF_NAME#bridge-v}"
+          node scripts/package.mjs --expect-version "$version"
+          echo "asset=plugin/.out/mewbaka.ren2leaf-bridge-${version}.zip" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Ren2Leaf Bridge ${{ steps.package.outputs.version }}
+          files: ${{ steps.package.outputs.asset }}
+          fail_on_unmatched_files: true
+          body: |
+            **Ren2Leaf Bridge** (`mewbaka.ren2leaf-bridge`) v${{ steps.package.outputs.version }}, the NarraLeaf Studio plugin that brings a Ren2Leaf pack into a project.
+
+            Install it from the Store in Studio's Plugins page once the version is registered, or download the zip, unzip it, and choose **Launcher → Plugins → Install from folder**.
